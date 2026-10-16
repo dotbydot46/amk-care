@@ -19,7 +19,6 @@ function encodeParams(params) {
 function getFormPayload(form) {
   const data = new FormData(form);
   const payload = {
-    timestamp: new Date().toISOString(),
     status: 'New',
     leadType: String(data.get('leadType') || form.dataset.amkForm || 'Care enquiry').trim(),
     name: String(data.get('name') || '').trim(),
@@ -79,16 +78,23 @@ function buildLeadMessage(payload) {
 }
 
 async function saveLeadToSheet(payload) {
-  if (!AMK_CONFIG.googleSheetEndpoint || !AMK_CONFIG.googleSheetEndpoint.startsWith('http')) return Promise.resolve(false);
+  if (!AMK_CONFIG.googleSheetEndpoint || !AMK_CONFIG.googleSheetEndpoint.startsWith('http')) return { ok: false };
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 15000);
-  try { await fetch(AMK_CONFIG.googleSheetEndpoint, {
+  const timeout = setTimeout(() => controller.abort(), 25000);
+  try { const response = await fetch(AMK_CONFIG.googleSheetEndpoint, {
     method: 'POST',
-    mode: 'no-cors',
+    mode: 'cors',
+    credentials: 'omit',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
     body: encodeParams(payload),
     signal: controller.signal
-  }); return true; } catch { return false; } finally { clearTimeout(timeout); }
+  });
+    if (!response.ok) return { ok: false };
+    const receipt = await response.json();
+    return receipt.ok === true && receipt.requestId === payload.requestId
+      ? { ok: true, requestId: receipt.requestId }
+      : { ok: false, code: receipt.code };
+  } catch { return { ok: false }; } finally { clearTimeout(timeout); }
 }
 
 function openEmail(payload) {
@@ -214,38 +220,72 @@ async function submitAMKForm(form, method) {
   if (!form.checkValidity()) { form.reportValidity(); return; }
   const payload = getFormPayload(form);
   const note = form.querySelector('.form-note[role="status"]') || document.querySelector('#form-note');
-  const hasEndpoint = AMK_CONFIG.googleSheetEndpoint && AMK_CONFIG.googleSheetEndpoint.startsWith('http');
+  if (method === 'whatsapp') {
+    openWhatsApp(payload);
+    if (note) note.textContent = 'Review your message in WhatsApp and press Send to complete your enquiry.';
+    trackEvent('whatsapp_form_open', { form_type: 'care' });
+    return;
+  }
+  const state = enquiryForms.get(form);
+  if (!state) return;
+  if (state.honeypot.value) {
+    if (note) note.textContent = 'Please call or WhatsApp our team to discuss your enquiry.';
+    return;
+  }
+  const fingerprint = JSON.stringify(payload);
+  if (state.fingerprint !== fingerprint) {
+    state.requestId = crypto.randomUUID();
+    state.fingerprint = fingerprint;
+  }
+  Object.assign(payload, { schemaVersion: '2', requestId: state.requestId, startedAt: state.startedAt, website: state.honeypot.value });
 
   const buttons = [...form.querySelectorAll('button')];
   form.setAttribute('aria-busy', 'true');
   buttons.forEach((button) => { button.disabled = true; });
-  // Open during the user's click, before the network wait can trigger popup blocking.
-  if (method === 'whatsapp') openWhatsApp(payload);
-  if (note) note.textContent = method === 'whatsapp' ? 'Review your message in WhatsApp and press Send to complete your enquiry.' : 'Sending your details...';
-  const savedToSheet = await saveLeadToSheet(payload);
+  if (note) note.textContent = 'Sending your enquiry. Please keep this page open...';
+  const receipt = await saveLeadToSheet(payload);
   form.removeAttribute('aria-busy');
   buttons.forEach((button) => { button.disabled = false; });
 
-  trackEvent(method === 'whatsapp' ? 'whatsapp_form_open' : 'enquiry_submit_attempt', {
+  trackEvent('enquiry_submit_attempt', {
     lead_source: method,
     form_type: payload.leadType.toLowerCase().includes('carer') ? 'carer' : 'care'
   });
 
-  if (method === 'whatsapp') {
-    return;
-  }
-
-  if (hasEndpoint && savedToSheet) {
-    if (note) note.textContent = 'Your details have been submitted. Please contact us if you need to follow up.';
+  if (receipt.ok) {
+    trackEvent('generate_lead', { form_type: 'care', method: 'website_form' });
+    try { sessionStorage.setItem('amk-enquiry-receipt', receipt.requestId); } catch {}
+    if (note) note.textContent = 'Your enquiry has been saved. Opening your confirmation...';
     window.location.href = 'thank-you.html';
     return;
   }
 
-  if (note) note.textContent = 'Opening your email app. Please review the message and press send.';
-  openEmail(payload);
+  trackEvent('enquiry_submit_error', { form_type: 'care' });
+  if (note) note.textContent = receipt.code === 'rate_limited'
+    ? 'Several enquiries have been sent with this phone number. Please wait 15 minutes, or call or WhatsApp 07852 888 932.'
+    : receipt.code === 'invalid' || receipt.code === 'consent_required'
+      ? 'Please check your contact details and consent, then try again. Your details are still here.'
+      : 'We could not confirm that your enquiry was saved. Your details are still here. Retry, or call or WhatsApp 07852 888 932. If it was saved, retrying the same enquiry will not create a duplicate.';
 }
 
-document.querySelectorAll('form[data-amk-form], #care-enquiry-form, #carer-application-form').forEach((form) => {
+const enquiryForms = new WeakMap();
+document.querySelectorAll('form[data-amk-form], form#care-enquiry-form, form#carer-application-form').forEach((form) => {
+  const trap = document.createElement('label');
+  trap.className = 'sr-only';
+  trap.setAttribute('aria-hidden', 'true');
+  trap.textContent = 'Leave this field empty';
+  const honeypot = document.createElement('input');
+  honeypot.name = 'website';
+  honeypot.type = 'text';
+  honeypot.tabIndex = -1;
+  honeypot.autocomplete = 'off';
+  trap.appendChild(honeypot);
+  form.appendChild(trap);
+  enquiryForms.set(form, { startedAt: Date.now(), honeypot, requestId: null, fingerprint: null });
+  form.querySelectorAll('[name="name"]').forEach(input => { input.maxLength = 120; });
+  form.querySelectorAll('[name="phone"]').forEach(input => { input.maxLength = 30; });
+  form.querySelectorAll('[name="email"]').forEach(input => { input.maxLength = 254; });
+  form.querySelectorAll('[name="message"]').forEach(input => { input.maxLength = 3000; });
   const preferred = form.querySelector('[name="preferredContact"]');
   const email = form.querySelector('[name="email"]');
   if (preferred && email) {
@@ -261,6 +301,16 @@ document.querySelectorAll('form[data-amk-form], #care-enquiry-form, #carer-appli
     btn.addEventListener('click', () => submitAMKForm(form, 'whatsapp'));
   });
 });
+
+const receiptElement = document.querySelector('#enquiry-reference');
+if (receiptElement) {
+  try {
+    const reference = sessionStorage.getItem('amk-enquiry-receipt');
+    if (/^[a-f0-9-]{36}$/i.test(reference || '')) {
+      receiptElement.textContent = `Your enquiry has been saved. Reference: ${reference}`;
+    }
+  } catch {}
+}
 
 const cookieBanner = document.querySelector('#cookie-banner');
 const acceptCookies = document.querySelector('#accept-cookies');
