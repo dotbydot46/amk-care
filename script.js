@@ -281,7 +281,15 @@ document.querySelectorAll('form[data-amk-form], form#care-enquiry-form, form#car
   honeypot.autocomplete = 'off';
   trap.appendChild(honeypot);
   form.appendChild(trap);
-  enquiryForms.set(form, { startedAt: Date.now(), honeypot, requestId: null, fingerprint: null });
+  enquiryForms.set(form, { startedAt: Date.now(), honeypot, requestId: null, fingerprint: null, formStarted: false });
+  const markFormStart = () => {
+    const state = enquiryForms.get(form);
+    if (!state || state.formStarted) return;
+    state.formStarted = true;
+    trackEvent('form_start', { form_type: form.dataset.amkForm === 'carer' ? 'carer' : 'care' });
+  };
+  form.addEventListener('focusin', markFormStart);
+  form.addEventListener('input', markFormStart);
   form.querySelectorAll('[name="name"]').forEach(input => { input.maxLength = 120; });
   form.querySelectorAll('[name="phone"]').forEach(input => { input.maxLength = 30; });
   form.querySelectorAll('[name="email"]').forEach(input => { input.maxLength = 254; });
