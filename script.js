@@ -333,6 +333,13 @@ document.querySelectorAll('[data-cookie-settings]').forEach((button) => button.a
   cookieTrigger = button;
   if (cookieBanner) { cookieBanner.hidden = false; acceptCookies?.focus(); }
 }));
+const enquiryForm = document.querySelector('.contact-form');
+if (enquiryForm && 'IntersectionObserver' in window) {
+  const formObserver = new IntersectionObserver((entries) => {
+    document.body.classList.toggle('form-in-view', entries.some((entry) => entry.isIntersecting));
+  }, { threshold: 0.08, rootMargin: '0px 0px -12% 0px' });
+  formObserver.observe(enquiryForm);
+}
 if (acceptCookies) acceptCookies.addEventListener('click', () => { rememberConsent('accepted'); closeCookieBanner(); loadAnalyticsIfConsented(); });
 if (rejectCookies) rejectCookies.addEventListener('click', () => {
   rememberConsent('essential');

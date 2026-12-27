@@ -60,10 +60,10 @@
   display: grid;
   grid-template-columns: 1.3fr 1fr;
 }
-.homepage-v3 .hero__actions .btn--whatsapp { grid-column: 1 / -1; }
-@media (min-width: 1181px) {
+.homepage-v3 .hero__actions .btn--whatsapp { grid-column: 1 / -1; justify-self: start; width: auto; }
+@media (min-width: 1360px) {
   .homepage-v3 .hero__actions { grid-template-columns: 1.35fr 1fr auto; }
-  .homepage-v3 .hero__actions .btn--whatsapp { grid-column: auto; }
+  .homepage-v3 .hero__actions .btn--whatsapp { grid-column: auto; justify-self: stretch; width: auto; }
 }
 
 .homepage-v3 .trust-strip--v28 {
@@ -79,7 +79,7 @@
 .homepage-v3 .trust-strip--v28 strong { font-size: 1.05rem; }
 .homepage-v3 .trust-strip--v28 span { color: rgba(255,255,255,.86); font-size: 1rem; }
 
-.homepage-v3 .path-strip { padding: 28px 0 4px; background: #fffdf9; }
+.homepage-v3 .path-strip { padding: 32px 0 12px; background: #fffdf9; }
 .homepage-v3 .services { background: #fff; }
 .homepage-v3 .service-grid--featured { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
 .homepage-v3 .service-card {
@@ -193,7 +193,7 @@
   .homepage-v3 .hero__visual--v28 { min-height: 280px; aspect-ratio: 16 / 10; }
   .homepage-v3 .hero--v28 h1 { max-width: 100%; }
   .homepage-v3 .hero__actions { grid-template-columns: 1fr; }
-  .homepage-v3 .hero__actions .btn--whatsapp { grid-column: auto; }
+  .homepage-v3 .hero__actions .btn--whatsapp { grid-column: auto; justify-self: stretch; width: 100%; }
 }
 @media (max-width: 680px) {
   .homepage-v3 .hero--v28 { padding: 28px 0 32px; }
