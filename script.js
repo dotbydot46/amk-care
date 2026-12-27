@@ -281,7 +281,15 @@ document.querySelectorAll('form[data-amk-form], form#care-enquiry-form, form#car
   honeypot.autocomplete = 'off';
   trap.appendChild(honeypot);
   form.appendChild(trap);
-  enquiryForms.set(form, { startedAt: Date.now(), honeypot, requestId: null, fingerprint: null });
+  enquiryForms.set(form, { startedAt: Date.now(), honeypot, requestId: null, fingerprint: null, formStarted: false });
+  const markFormStart = () => {
+    const state = enquiryForms.get(form);
+    if (!state || state.formStarted) return;
+    state.formStarted = true;
+    trackEvent('form_start', { form_type: form.dataset.amkForm === 'carer' ? 'carer' : 'care' });
+  };
+  form.addEventListener('focusin', markFormStart);
+  form.addEventListener('input', markFormStart);
   form.querySelectorAll('[name="name"]').forEach(input => { input.maxLength = 120; });
   form.querySelectorAll('[name="phone"]').forEach(input => { input.maxLength = 30; });
   form.querySelectorAll('[name="email"]').forEach(input => { input.maxLength = 254; });
@@ -325,6 +333,13 @@ document.querySelectorAll('[data-cookie-settings]').forEach((button) => button.a
   cookieTrigger = button;
   if (cookieBanner) { cookieBanner.hidden = false; acceptCookies?.focus(); }
 }));
+const enquiryForm = document.querySelector('.contact-form');
+if (enquiryForm && 'IntersectionObserver' in window) {
+  const formObserver = new IntersectionObserver((entries) => {
+    document.body.classList.toggle('form-in-view', entries.some((entry) => entry.isIntersecting));
+  }, { threshold: 0.08, rootMargin: '0px 0px -12% 0px' });
+  formObserver.observe(enquiryForm);
+}
 if (acceptCookies) acceptCookies.addEventListener('click', () => { rememberConsent('accepted'); closeCookieBanner(); loadAnalyticsIfConsented(); });
 if (rejectCookies) rejectCookies.addEventListener('click', () => {
   rememberConsent('essential');
